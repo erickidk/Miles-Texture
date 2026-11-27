@@ -19,10 +19,10 @@ jobs:
           arch: x64
 
       - name: Compilar DLL
-        run: cl /LD /O2 /std:c++17 .github/workflows/*.cpp /I.github/workflows /Fe:MeuModTails.dll
+        run: cl /LD /O2 /EHsc /std:c++17 .github/workflows/*.cpp /I.github/workflows /Fe:PlayerTails.dll
 
       - name: Disponibilizar DLL para Download
         uses: actions/upload-artifact@v4
         with:
-          name: MeuModTails-DLL
-          path: MeuModTails.dll
+          name: PlayerTails-DLL
+          path: PlayerTails.dll
