@@ -1,5 +1,73 @@
 #pragma once
-#include "ModAPI.hpp"
+#include <cstdint>
+
+typedef int8_t int8;
+typedef uint8_t uint8;
+typedef int16_t int16;
+typedef uint16_t uint16;
+typedef int32_t int32;
+typedef uint32_t uint32;
+typedef int64_t int64;
+typedef uint64_t uint64;
+typedef uint32_t bool32;
+
+struct Vector2 {
+    int32 x;
+    int32 y;
+};
+
+struct Hitbox {
+    int16 left;
+    int16 top;
+    int16 right;
+    int16 bottom;
+};
+
+struct Animator {
+    void *frames;
+    int32 frameID;
+    int16 animationID;
+    int16 prevAnimationID;
+    int16 speed;
+    int16 timer;
+    int16 frameDuration;
+    int16 frameCount;
+    uint8 loopIndex;
+    uint8 rotationStyle;
+};
+
+struct StateMachine {
+    void (*state)(void);
+    int32 timer;
+    uint8 priority;
+};
+
+// Base exata de toda entidade na engine RSDKv5
+struct EntityBase {
+    Vector2 position;
+    Vector2 scale;
+    Vector2 velocity;
+    Vector2 updateRange;
+    int32 angle;
+    int32 alpha;
+    int32 rotation;
+    int32 groundVel;
+    int32 zdepth;
+    uint16 group;
+    uint16 classID;
+    bool32 inRange;
+    bool32 visible;
+    bool32 active;
+    bool32 onGround;
+    uint8 direction;
+    uint8 drawGroup;
+    uint8 collisionLayers;
+    uint8 collisionPlane;
+    uint8 collisionMode;
+    uint8 drawFX;
+    uint8 inkEffect;
+    uint8 filter;
+};
 
 enum PlayerCharacterIDs {
     ID_NONE     = 0 << 0,
@@ -9,77 +77,73 @@ enum PlayerCharacterIDs {
     ID_AMY      = 1 << 3,
 };
 
-struct ObjectPlayer : RSDK::GameObject::Entity {
-    // Variáveis estáticas do objeto Player (se necessário)
-};
-
-struct EntityPlayer : RSDK::GameObject::Entity {
-    RSDK::StateMachine<EntityPlayer> state;
-    RSDK::StateMachine<EntityPlayer> nextAirState;
-    RSDK::StateMachine<EntityPlayer> nextGroundState;
-    RSDK::StateMachine<EntityPlayer> stateGravity;
-    RSDK::GameObject::Entity *camera;
-    RSDK::Animator animator;
-    RSDK::Animator tailAnimator;
-    RSDK::int32 minJogVelocity;
-    RSDK::int32 minRunVelocity;
-    RSDK::int32 minDashVelocity;
-    RSDK::int32 unused;
-    RSDK::int32 tailRotation;
-    RSDK::int32 tailDirection;
-    RSDK::SpriteFrame *tailFrames;
-    RSDK::uint16 aniFrames;
-    RSDK::uint16 tailFramesID;
-    RSDK::uint16 jumpAbilityState;
-    RSDK::int32 jumpOffset;
-    RSDK::int32 topSpeed;
-    RSDK::int32 acceleration;
-    RSDK::int32 deceleration;
-    RSDK::int32 airAcceleration;
-    RSDK::int32 airDeceleration;
-    RSDK::int32 skidSpeed;
-    RSDK::int32 rollingFriction;
-    RSDK::int32 rollingDeceleration;
-    RSDK::int32 gravityStrength;
-    RSDK::int32 abilityTimer;
-    RSDK::int32 jumpStrength;
-    RSDK::int32 jumpCap;
-    RSDK::int32 flailing;
-    RSDK::int32 sensorX[5];
-    RSDK::int32 sensorY;
-    RSDK::Vector2 moveLayerPosition;
-    RSDK::Vector2 lastMoveLayerPosition;
-    RSDK::int32 physicalMode;
-    RSDK::int32 controlMode;
-    RSDK::int32 characterID;
-    RSDK::int32 playerID;
-    RSDK::int32 rings;
-    RSDK::int32 ringExtraLife;
-    RSDK::int32 shield;
-    RSDK::int32 lives;
-    RSDK::int32 score;
-    RSDK::int32 score1UP;
+struct EntityPlayer : EntityBase {
+    StateMachine state;
+    StateMachine nextAirState;
+    StateMachine nextGroundState;
+    StateMachine stateGravity;
+    EntityBase *camera;
+    Animator animator;
+    Animator tailAnimator;
+    int32 minJogVelocity;
+    int32 minRunVelocity;
+    int32 minDashVelocity;
+    int32 unused;
+    int32 tailRotation;
+    int32 tailDirection;
+    void *tailFrames;
+    uint16 aniFrames;
+    uint16 tailFramesID;
+    uint16 jumpAbilityState;
+    int32 jumpOffset;
+    int32 topSpeed;
+    int32 acceleration;
+    int32 deceleration;
+    int32 airAcceleration;
+    int32 airDeceleration;
+    int32 skidSpeed;
+    int32 rollingFriction;
+    int32 rollingDeceleration;
+    int32 gravityStrength;
+    int32 abilityTimer;
+    int32 jumpStrength;
+    int32 jumpCap;
+    int32 flailing;
+    int32 sensorX;
+    int32 sensorY;
+    Vector2 moveLayerPosition;
+    Vector2 lastMoveLayerPosition;
+    int32 physicalMode;
+    int32 controlMode;
+    int32 characterID;
+    int32 playerID;
+    int32 rings;
+    int32 ringExtraLife;
+    int32 shield;
+    int32 lives;
+    int32 score;
+    int32 score1UP;
     bool32 hyperRing;
     bool32 timerActive;
-    RSDK::int32 timer;
-    RSDK::int32 deathType;
+    int32 timer;
+    int32 deathType;
     bool32 forceRespawn;
-    RSDK::int32 superState;
-    RSDK::int32 superTime;
-    RSDK::int32 superRingLossTimer;
-    RSDK::int32 superBlendTimer;
-    RSDK::int32 superBlendState;
+    int32 superState;
+    int32 superTime;
+    int32 superRingLossTimer;
+    int32 superBlendTimer;
+    int32 superBlendState;
     bool32 sidekick;
-    RSDK::int32 scoreBonus;
-    RSDK::int32 waterState;
-    RSDK::int32 drownTimer;
-    RSDK::int32 invincibilityTimer;
-    RSDK::int32 speedShoesTimer;
-    RSDK::int32 blinkTimer;
-    RSDK::int32 scrollDelay;
-    RSDK::int32 skidding;
-    RSDK::int32 pushing;
-    RSDK::int32 underwater;
+    int32 scoreBonus;
+    int32 waterState;
+    int32 drownTimer;
+    int32 invincibilityTimer;
+    int32 speedShoesTimer;
+    int32 blinkTimer;
+    int32 scrollDelay;
+    int32 skidding;
+    int32 pushing;
+    int32 underwater;
     bool32 groundedStore;
     bool32 invertGravity;
     bool32 isChibi;
@@ -90,13 +154,13 @@ struct EntityPlayer : RSDK::GameObject::Entity {
     bool32 disableTileCollisions;
     bool32 disableObjectInteractions;
     bool32 disableGroundMovement;
-    bool32 onGround;
-    RSDK::int32 slopeGravity;
-    RSDK::int32 angle;
-    RSDK::int32 rotation;
-    RSDK::int32 groundVel;
-    RSDK::int32 speed;
-    RSDK::int32 chargeTimer;
+    bool32 onGroundPlayer;
+    int32 slopeGravity;
+    int32 anglePlayer;
+    int32 rotationPlayer;
+    int32 groundVelPlayer;
+    int32 speed;
+    int32 chargeTimer;
     bool32 up;
     bool32 down;
     bool32 left;
@@ -104,19 +168,17 @@ struct EntityPlayer : RSDK::GameObject::Entity {
     bool32 jumpPress;
     bool32 jumpHold;
     bool32 applyJumpCap;
-    RSDK::int32 outerboxLeft;
-    RSDK::int32 outerboxTop;
-    RSDK::int32 outerboxRight;
-    RSDK::int32 outerboxBottom;
-    RSDK::int32 innerboxLeft;
-    RSDK::int32 innerboxTop;
-    RSDK::int32 innerboxRight;
-    RSDK::int32 innerboxBottom;
-    RSDK::int32 depthLow;
-    RSDK::int32 depthHigh;
-    RSDK::int32 debugMode;
-    RSDK::int32 debugItem;
-    RSDK::int32 debugObject;
+    int32 outerboxLeft;
+    int32 outerboxTop;
+    int32 outerboxRight;
+    int32 outerboxBottom;
+    int32 innerboxLeft;
+    int32 innerboxTop;
+    int32 innerboxRight;
+    int32 innerboxBottom;
+    int32 depthLow;
+    int32 depthHigh;
+    int32 debugMode;
+    int32 debugItem;
+    int32 debugObject;
 };
-
-extern ObjectPlayer *Player;
