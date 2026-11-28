@@ -90,7 +90,6 @@ extern "C" __declspec(dllexport) bool LinkGameLogicDLL(EngineInfo *info)
     return true;
 }
 
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved)
-{
+
     return TRUE;
 }
