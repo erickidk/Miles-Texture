@@ -1,3 +1,12 @@
+BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved)
+{
+    if (ul_reason_for_call == DLL_PROCESS_ATTACH) {
+        MessageBoxA(NULL, "PlayerTails.dll carregada com sucesso!", "Teste Mod", MB_OK);
+    }
+    return TRUE;
+}
+
+
 #include <windows.h>
 #include "Player.h"
 
