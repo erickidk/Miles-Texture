@@ -2,121 +2,78 @@
 #include "Player.h"
 
 struct ObjectPlayer : EntityBase {
-    // Variáveis estáticas do Player
 };
 
-// Ponteiros internos da RSDKv5 ModAPI do Sonic Origins
 struct ModFunctionTable {
-    void (*RegisterStateHook)(void (*state)(void), bool32 (*hook)(bool32 skippedState), bool32 priority);
+    void (*RegisterGlobals)(const char *globalsPath, void **globals, uint32 size);
+    void (*RegisterObject)(void **staticVars, void **modStaticVars, const char *name, uint32 entityClassSize, uint32 staticClassSize, uint32 modClassSize, void (*update)(), void (*lateUpdate)(), void (*staticUpdate)(), void (*draw)(), void (*create)(void *), void (*stageLoad)(), void (*editorLoad)(), void (*editorDraw)(), void (*serialize)(), void (*staticLoad)(void *), const char *inherited);
+    void (*RegisterObjectSTD)(void);
     void (*RegisterObjectHook)(void **staticVars, const char *staticName);
-    void (*RegisterObjectOverload)(uint16 classID, void (*update)(void), void (*lateUpdate)(void), void (*staticUpdate)(void), void (*draw)(void), void (*create)(void *), void (*stageLoad)(void), void (*editorDraw)(void), void (*editorLoad)(void), void (*serialize)(void));
+    uint16 (*FindObject)(const char *name);
+    void *(*GetGlobals)(void);
     void (*Super)(uint16 classID, int32 callback, void *data);
-    void *(*GetModInfo)(const char *id, void *info);
+    void *(*LoadModInfo)(void);
+    void *(*GetModPath)(void);
+    int32 (*GetModCount)(void);
+    void *(*GetModIDByIndex)(void);
+    void *(*ForeachModID)(void);
+    void (*AddModCallback)(int32 callbackID, void (*callback)(void *data));
 };
 
 struct RSDKFunctionTable {
     void *(*GetEntity)(uint16 slot);
     int32 (*GetEntitySlot)(void *entity);
     int32 (*GetEntityCount)(uint16 classID, bool32 isActive);
-    uint16 (*GetDrawListRef)(uint8 drawGroup, uint16 listPos);
-    void *(*GetDrawListRefPtr)(uint8 drawGroup, uint16 listPos);
-    void (*ResetEntity)(void *entity, uint16 classID, void *data);
-    void (*ResetEntitySlot)(uint16 slot, uint16 classID, void *data);
-    void *(*CreateEntity)(uint16 classID, void *data, int32 x, int32 y);
-    void (*CopyEntity)(void *destEntity, void *srcEntity, bool32 clearSrcEntity);
-    bool32 (*CheckOnScreen)(void *entity, Vector2 *range);
-    bool32 (*CheckPosOnScreen)(Vector2 *position, Vector2 *range);
-    void (*AddDrawListRef)(uint8 drawGroup, uint16 entitySlot);
-    void (*SwapDrawListEntries)(uint8 drawGroup, uint16 slot1, uint16 slot2, uint16 count);
-    void (*SetDrawGroupProperties)(uint8 drawGroup, bool32 sorted, void (*hook)(void));
-    void (*SetScene)(const char *categoryName, const char *sceneName);
-    void (*SetEngineState)(uint8 state);
-    void (*ForceHardReset)(bool32 skipMenu);
-    bool32 (*CheckValidState)(void);
-    void (*RegisterGlobalVariable)(const char *name, void *value, int32 size);
-    void *(*GetGlobalVariable)(const char *name);
-    void (*RegisterStaticVariables)(void **varClass, const char *name, uint32 size);
-    bool32 (*GetConfirmButtonFlip)(void);
-    void (*ExitGame)(void);
-    void (*LaunchManual)(void);
-    void (*SetActiveMenu)(int32 menu);
-    int32 (*GetVideoSetting)(int32 id);
-    void (*SetVideoSetting)(int32 id, int32 value);
-    void (*UpdateWindow)(void);
-    bool32 (*CheckSceneFolder)(const char *folderName);
-    void (*SetCurrentSceneFolder)(const char *folderName);
-    uint16 (*FindObject)(const char *name);
-    void (*ClearCameras)(void);
-    void (*AddCamera)(Vector2 *targetPos, int32 offsetX, int32 offsetY, bool32 worldRelative);
-    void (*GetSceneInfo)(void *info);
-    // O campo atual da entidade sendo executada fica no SceneInfo
 };
 
-struct SceneInfo {
-    EntityBase *entity;
-    void *listData;
-    void *listCategory;
-    int32 timeCounter;
-    int32 currentDrawGroup;
-    int32 currentScreenID;
-    uint16 listPos;
-    uint16 entitySlot;
-    uint16 createSlot;
-    uint16 classCount;
-    bool32 inEditor;
-    bool32 effectGizmo;
-    bool32 debugMode;
-    bool32 useGlobalScripts;
-    bool32 timeEnabled;
-    uint8 activeCategory;
-    uint8 categoryCount;
-    uint8 state;
-    uint8 filter;
-    uint8 milliseconds;
-    uint8 seconds;
-    uint8 minutes;
-};
-
-#define SUPER_UPDATE 0
-
-ObjectPlayer *Player = nullptr;
-ModFunctionTable *Mod = nullptr;
-SceneInfo *SceneInfoPtr = nullptr;
-
-void Player_Update_Hook()
-{
-    EntityPlayer *self = (EntityPlayer *)SceneInfoPtr->entity;
-
-    if (self && self->characterID == ID_TAILS) {
-        // Exemplo: faz o Tails correr mais rápido ou voar infinito
-        // self->abilityTimer = 480; // Mantém o tempo de voo sempre cheio!
-    }
-
-    if (Mod && Player) {
-        Mod->Super(Player->classID, SUPER_UPDATE, nullptr);
-    }
-}
-
-// Estrutura de inicialização passada pelo Mod Loader do Sonic Origins
-struct ModInfo {
-    const void *functionTable;
-    const void *APITable;
-    const void *gameInfo;
+struct EngineInfo {
+    RSDKFunctionTable *functionTable;
+    ModFunctionTable *modTable;
+    void *gameInfo;
     const char *currentModID;
 };
 
-extern "C" __declspec(dllexport) void LinkModLogic(ModInfo *info)
+#define MODCB_ONUPDATE 3
+
+RSDKFunctionTable *RSDK = nullptr;
+ModFunctionTable *Mod = nullptr;
+ObjectPlayer *Player = nullptr;
+
+// Roda a cada frame dentro da fase
+void OnUpdateCallback(void *data)
 {
-    if (!info) return;
-    Mod = (ModFunctionTable *)info->APITable;
-    RSDKFunctionTable *RSDK = (RSDKFunctionTable *)info->functionTable;
-    if (RSDK && RSDK->GetSceneInfo) {
-        RSDK->GetSceneInfo(&SceneInfoPtr);
+    if (!RSDK || !Mod) return;
+
+    uint16 playerClassID = Mod->FindObject("Player");
+    if (playerClassID == 0 || playerClassID == 0xFFFF) return;
+
+    // Verifica os slots dos jogadores (P1 e P2)
+    for (uint16 slot = 0; slot < 4; ++slot) {
+        EntityPlayer *player = (EntityPlayer *)RSDK->GetEntity(slot);
+        if (player && player->classID == playerClassID) {
+            if (player->characterID == ID_TAILS) {
+                // Efeito ativo: Tails voa infinito sem nunca cansar!
+                player->abilityTimer = 480;
+            }
+        }
     }
+}
+
+extern "C" __declspec(dllexport) void InitModAPI(void)
+{
     if (Mod) {
         Mod->RegisterObjectHook((void **)&Player, "Player");
-        Mod->RegisterObjectOverload(Player ? Player->classID : 0, Player_Update_Hook, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+        Mod->AddModCallback(MODCB_ONUPDATE, OnUpdateCallback);
     }
+}
+
+extern "C" __declspec(dllexport) bool LinkGameLogicDLL(EngineInfo *info)
+{
+    if (!info) return false;
+    RSDK = info->functionTable;
+    Mod = info->modTable;
+    InitModAPI();
+    return true;
 }
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved)
