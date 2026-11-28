@@ -1,19 +1,7 @@
 #include <windows.h>
-
-// Suas outras includes e código aqui...
-
-
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved)
-{
-    if (ul_reason_for_call == DLL_PROCESS_ATTACH) {
-        MessageBoxA(NULL, "PlayerTails.dll carregada com sucesso!", "Teste Mod", MB_OK);
-    }
-    return TRUE;
-}
-
-
-#include <windows.h>
 #include "Player.h"
+
+#pragma comment(lib, "user32.lib")
 
 struct ObjectPlayer : EntityBase {
 };
@@ -53,7 +41,6 @@ RSDKFunctionTable *RSDK = nullptr;
 ModFunctionTable *Mod = nullptr;
 ObjectPlayer *Player = nullptr;
 
-// Roda a cada frame dentro da fase
 void OnUpdateCallback(void *data)
 {
     if (!RSDK || !Mod) return;
@@ -61,12 +48,10 @@ void OnUpdateCallback(void *data)
     uint16 playerClassID = Mod->FindObject("Player");
     if (playerClassID == 0 || playerClassID == 0xFFFF) return;
 
-    // Verifica os slots dos jogadores (P1 e P2)
     for (uint16 slot = 0; slot < 4; ++slot) {
         EntityPlayer *player = (EntityPlayer *)RSDK->GetEntity(slot);
         if (player && player->classID == playerClassID) {
             if (player->characterID == ID_TAILS) {
-                // Efeito ativo: Tails voa infinito sem nunca cansar!
                 player->abilityTimer = 480;
             }
         }
@@ -90,6 +75,11 @@ extern "C" __declspec(dllexport) bool LinkGameLogicDLL(EngineInfo *info)
     return true;
 }
 
-
+BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved)
+{
+    if (ul_reason_for_call == DLL_PROCESS_ATTACH) {
+        MessageBoxA(NULL, "PlayerTails.dll carregada com sucesso!", "Teste Mod", MB_OK);
+    }
     return TRUE;
 }
+
