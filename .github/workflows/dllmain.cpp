@@ -1,85 +1,123 @@
 #include <windows.h>
-#include "Player.h"
+#include <string>
+#include <filesystem>
 
-#pragma comment(lib, "user32.lib")
+namespace fs = std::filesystem;
 
-struct ObjectPlayer : EntityBase {
-};
+static fs::path g_ModDataPath;
 
-struct ModFunctionTable {
-    void (*RegisterGlobals)(const char *globalsPath, void **globals, uint32 size);
-    void (*RegisterObject)(void **staticVars, void **modStaticVars, const char *name, uint32 entityClassSize, uint32 staticClassSize, uint32 modClassSize, void (*update)(), void (*lateUpdate)(), void (*staticUpdate)(), void (*draw)(), void (*create)(void *), void (*stageLoad)(), void (*editorLoad)(), void (*editorDraw)(), void (*serialize)(), void (*staticLoad)(void *), const char *inherited);
-    void (*RegisterObjectSTD)(void);
-    void (*RegisterObjectHook)(void **staticVars, const char *staticName);
-    uint16 (*FindObject)(const char *name);
-    void *(*GetGlobals)(void);
-    void (*Super)(uint16 classID, int32 callback, void *data);
-    void *(*LoadModInfo)(void);
-    void *(*GetModPath)(void);
-    int32 (*GetModCount)(void);
-    void *(*GetModIDByIndex)(void);
-    void *(*ForeachModID)(void);
-    void (*AddModCallback)(int32 callbackID, void (*callback)(void *data));
-};
+using LoadFile_t = bool(__fastcall*)(void* info, const char* filename, uint8_t flags);
+static LoadFile_t oLoadFile = nullptr;
+static uint8_t g_OriginalBytes = { 0 };
+static void* g_TargetFunc = nullptr;
 
-struct RSDKFunctionTable {
-    void *(*GetEntity)(uint16 slot);
-    int32 (*GetEntitySlot)(void *entity);
-    int32 (*GetEntityCount)(uint16 classID, bool32 isActive);
-};
+void PatchBytes(void* dst, const void* src, size_t size) {
+    DWORD oldProtect;
+    VirtualProtect(dst, size, PAGE_EXECUTE_READWRITE, &oldProtect);
+    memcpy(dst, src, size);
+    VirtualProtect(dst, size, oldProtect, &oldProtect);
+}
 
-struct EngineInfo {
-    RSDKFunctionTable *functionTable;
-    ModFunctionTable *modTable;
-    void *gameInfo;
-    const char *currentModID;
-};
+void EnableHook() {
+    uint8_t jmp = { 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00 };
+    uintptr_t addr = (uintptr_t)&hkLoadFile;
+    memcpy(&jmp, &addr, sizeof(addr));
+    PatchBytes(g_TargetFunc, jmp, 14);
+}
 
-#define MODCB_ONUPDATE 3
+bool __fastcall hkLoadFile(void* info, const char* filename, uint8_t flags) {
+    bool res = false;
 
-RSDKFunctionTable *RSDK = nullptr;
-ModFunctionTable *Mod = nullptr;
-ObjectPlayer *Player = nullptr;
+    if (filename && !g_ModDataPath.empty()) {
+        // Normaliza barras invertidas caso a engine passe caminho misto
+        std::string relPath(filename);
+        for (char& c : relPath) {
+            if (c == '\\') c = '/';
+        }
 
-void OnUpdateCallback(void *data)
-{
-    if (!RSDK || !Mod) return;
+        // Remove prefixo "Data/" caso a engine já o inclua na chamada
+        if (relPath.rfind("Data/", 0) == 0 || relPath.rfind("data/", 0) == 0) {
+            relPath = relPath.substr(5);
+        }
 
-    uint16 playerClassID = Mod->FindObject("Player");
-    if (playerClassID == 0 || playerClassID == 0xFFFF) return;
-
-    for (uint16 slot = 0; slot < 4; ++slot) {
-        EntityPlayer *player = (EntityPlayer *)RSDK->GetEntity(slot);
-        if (player && player->classID == playerClassID) {
-            if (player->characterID == ID_TAILS) {
-                player->abilityTimer = 480;
-            }
+        fs::path customFile = g_ModDataPath / relPath;
+        if (fs::exists(customFile)) {
+            PatchBytes(g_TargetFunc, g_OriginalBytes, 14);
+            // flags = 0 força a RSDKv5U a ler direto do disco em vez do Data.rsdk
+            res = oLoadFile(info, customFile.string().c_str(), 0);
+            EnableHook();
+            return res;
         }
     }
+
+    PatchBytes(g_TargetFunc, g_OriginalBytes, 14);
+    res = oLoadFile(info, filename, flags);
+    EnableHook();
+    return res;
 }
 
-extern "C" __declspec(dllexport) void InitModAPI(void)
-{
-    if (Mod) {
-        Mod->RegisterObjectHook((void **)&Player, "Player");
-        Mod->AddModCallback(MODCB_ONUPDATE, OnUpdateCallback);
+void* FindPattern(const uint8_t* pattern, const char* mask) {
+    HMODULE hModule = GetModuleHandleA(nullptr);
+    if (!hModule) return nullptr;
+
+    auto dosHeader = (PIMAGE_DOS_HEADER)hModule;
+    auto ntHeaders = (PIMAGE_NT_HEADERS)((uint8_t*)hModule + dosHeader->e_lfanew);
+    uint8_t* base = (uint8_t*)hModule;
+    size_t size = ntHeaders->OptionalHeader.SizeOfImage;
+    size_t maskLen = strlen(mask);
+
+    for (size_t i = 0; i < size - maskLen; ++i) {
+        bool found = true;
+        for (size_t j = 0; j < maskLen; ++j) {
+            if (mask[j] != '?' && pattern[j] != base[i + j]) {
+                found = false;
+                break;
+            }
+        }
+        if (found) return &base[i];
     }
+    return nullptr;
 }
 
-extern "C" __declspec(dllexport) bool LinkGameLogicDLL(EngineInfo *info)
-{
-    if (!info) return false;
-    RSDK = info->functionTable;
-    Mod = info->modTable;
-    InitModAPI();
-    return true;
+DWORD WINAPI InitThread(LPVOID lpParam) {
+    HMODULE hSelf = (HMODULE)lpParam;
+
+    wchar_t dllPath[MAX_PATH];
+    if (GetModuleFileNameW(hSelf, dllPath, MAX_PATH)) {
+        g_ModDataPath = fs::path(dllPath).parent_path() / L"Data";
+    }
+
+    // Assinatura flexível (com curingas) da RSDK::LoadFile no Sonic Origins 2.0.2 (x64)
+    const uint8_t sig[] = {
+        0x48, 0x89, 0x5C, 0x24, 0x08,
+        0x48, 0x89, 0x74, 0x24, 0x10,
+        0x57,
+        0x48, 0x83, 0xEC, 0x30,
+        0x41, 0x0F, 0xB6, 0xF8,
+        0x48, 0x8B, 0xFA
+    };
+    const char* mask = "xxxxxxxxxxxxxxxxxxxxxx";
+
+    // Tenta localizar por até 10 segundos (caso o jogo demore a inicializar)
+    for (int attempt = 0; attempt < 20; ++attempt) {
+        g_TargetFunc = FindPattern(sig, mask);
+        if (g_TargetFunc) break;
+        Sleep(500);
+    }
+
+    if (g_TargetFunc) {
+        oLoadFile = (LoadFile_t)g_TargetFunc;
+        memcpy(g_OriginalBytes, g_TargetFunc, 14);
+        EnableHook();
+    }
+
+    return 0;
 }
 
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved)
-{
+BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
     if (ul_reason_for_call == DLL_PROCESS_ATTACH) {
-        MessageBoxA(NULL, "PlayerTails.dll carregada com sucesso!", "Teste Mod", MB_OK);
+        DisableThreadLibraryCalls(hModule);
+        CreateThread(nullptr, 0, InitThread, hModule, 0, nullptr);
     }
     return TRUE;
 }
-
