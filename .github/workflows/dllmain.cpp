@@ -2,59 +2,20 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <fstream>
 #include <filesystem>
 
 namespace fs = std::filesystem;
 
+static fs::path g_ModFolder;
 static fs::path g_ModDataPath;
 
-using LoadFile_t = bool(__fastcall*)(void* info, const char* filename, uint8_t flags);
-static LoadFile_t oLoadFile = nullptr;
-static uint8_t g_OriginalBytes[14] = { 0 };
-static void* g_TargetFunc = nullptr;
-
-bool __fastcall hkLoadFile(void* info, const char* filename, uint8_t flags);
-
-void PatchBytes(void* dst, const void* src, size_t size) {
-    DWORD oldProtect;
-    VirtualProtect(dst, size, PAGE_EXECUTE_READWRITE, &oldProtect);
-    std::memcpy(dst, src, size);
-    VirtualProtect(dst, size, oldProtect, &oldProtect);
-}
-
-void EnableHook() {
-    uint8_t jmp[14] = { 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0 };
-    uintptr_t addr = reinterpret_cast<uintptr_t>(&hkLoadFile);
-    std::memcpy(&jmp[6], &addr, sizeof(addr));
-    PatchBytes(g_TargetFunc, jmp, 14);
-}
-
-bool __fastcall hkLoadFile(void* info, const char* filename, uint8_t flags) {
-    bool res = false;
-
-    if (filename && !g_ModDataPath.empty()) {
-        std::string relPath(filename);
-        for (char& c : relPath) {
-            if (c == '\\') c = '/';
-        }
-
-        if (relPath.rfind("Data/", 0) == 0 || relPath.rfind("data/", 0) == 0) {
-            relPath = relPath.substr(5);
-        }
-
-        fs::path customFile = g_ModDataPath / relPath;
-        if (fs::exists(customFile)) {
-            PatchBytes(g_TargetFunc, g_OriginalBytes, 14);
-            res = oLoadFile(info, customFile.string().c_str(), 0);
-            EnableHook();
-            return res;
-        }
+void WriteLog(const std::string& msg) {
+    if (g_ModFolder.empty()) return;
+    std::ofstream logFile(g_ModFolder / "debug_mod.txt", std::ios::app);
+    if (logFile.is_open()) {
+        logFile << msg << "\n";
     }
-
-    PatchBytes(g_TargetFunc, g_OriginalBytes, 14);
-    res = oLoadFile(info, filename, flags);
-    EnableHook();
-    return res;
 }
 
 void* FindPattern(const uint8_t* pattern, const char* mask) {
@@ -85,30 +46,22 @@ DWORD WINAPI InitThread(LPVOID lpParam) {
 
     wchar_t dllPath[MAX_PATH];
     if (GetModuleFileNameW(hSelf, dllPath, MAX_PATH)) {
-        g_ModDataPath = fs::path(dllPath).parent_path() / L"Data";
+        g_ModFolder = fs::path(dllPath).parent_path();
+        g_ModDataPath = g_ModFolder / L"Data";
     }
 
-    const uint8_t sig[] = {
-        0x48, 0x89, 0x5C, 0x24, 0x08,
-        0x48, 0x89, 0x74, 0x24, 0x10,
-        0x57,
-        0x48, 0x83, 0xEC, 0x30,
-        0x41, 0x0F, 0xB6, 0xF8,
-        0x48, 0x8B, 0xFA
-    };
-    const char* mask = "xxxxxxxxxxxxxxxxxxxxxx";
+    WriteLog("DLL iniciada. Pasta Data esperada: " + g_ModDataPath.string());
+    WriteLog(fs::exists(g_ModDataPath) ? "Pasta Data ENCONTRADA!" : "ERRO: Pasta Data NAO existe nesse caminho!");
 
-    for (int attempt = 0; attempt < 20; ++attempt) {
-        g_TargetFunc = FindPattern(sig, mask);
-        if (g_TargetFunc) break;
-        Sleep(500);
-    }
+    // Testa assinaturas comuns da RSDKv5U LoadFile no Sonic Origins 2.0.2
+    const uint8_t sig1[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x41, 0x0F, 0xB6, 0xF8 };
+    const uint8_t sig2[] = { 0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xEC };
 
-    if (g_TargetFunc) {
-        oLoadFile = reinterpret_cast<LoadFile_t>(g_TargetFunc);
-        std::memcpy(g_OriginalBytes, g_TargetFunc, 14);
-        EnableHook();
-    }
+    void* addr1 = FindPattern(sig1, "xxxxxxxxxxxxxxxxxxx");
+    void* addr2 = FindPattern(sig2, "xxxxxxxxxxxxxxxx");
+
+    WriteLog(addr1 ? "Sig1 encontrada!" : "Sig1 NAO encontrada.");
+    WriteLog(addr2 ? "Sig2 encontrada!" : "Sig2 NAO encontrada.");
 
     return 0;
 }
